@@ -1,6 +1,8 @@
 /* الشريط الإسلامي — تطبيق سلاسل دروس صوتية
    كل شيخ له كارت، جواه سلاسله، وكل سلسلة فيها قائمة دروسها.
    التشغيل جوه التطبيق بمشغل ساوند كلاود الرسمي، بشكل شريط كاسيت متحرك. */
+window.__SHARIT_V = '5';
+
 (function () {
   'use strict';
 
@@ -21,7 +23,13 @@
 
   var widget = null;
   var loadToken = 0;
-  var state = { seriesIndex: -1, epIndex: -1, playing: false, dragging: false, pos: 0, dur: 0 };
+  var state = { seriesIndex: -1, epIndex: -1, playing: false, buffering: false, dragging: false, pos: 0, dur: 0 };
+  var retryTimers = [];
+
+  function clearRetries() {
+    retryTimers.forEach(function (t) { clearTimeout(t); });
+    retryTimers = [];
+  }
 
   var store = {
     read: function () {
@@ -209,6 +217,12 @@
       '&hide_related=true&show_comments=false&show_user=false&show_reposts=false&visual=false';
   }
 
+  function setBuffering(on) {
+    state.buffering = !!on;
+    toggleBtn.classList.toggle('is-loading', !!on);
+    if (on) toggleBtn.setAttribute('aria-label', 'بيحمّل الدرس');
+  }
+
   function setPlayingUI(playing) {
     state.playing = playing;
     icoPlay.classList.toggle('hidden', playing);
@@ -235,7 +249,9 @@
     posEl.textContent = '0:00';
     durEl.textContent = fmt(state.dur);
     setProgress(0);
-    setPlayingUI(!!autoplay);
+    setPlayingUI(false);
+    setBuffering(!!autoplay);
+    clearRetries();
     highlight();
 
     var token = ++loadToken;
@@ -249,13 +265,39 @@
           if (d && d > 0) { state.dur = Math.round(d / 1000); durEl.textContent = fmt(state.dur); }
         });
         if (startSec && startSec > 0) widget.seekTo(Math.round(startSec * 1000));
-        if (autoplay) widget.play();
+        if (autoplay) {
+          widget.play();
+          /* لو الصوت ما اشتغلش (سياسة التشغيل التلقائي في المتصفح) بنحاول تاني، وبعدين بنقول للمستخدم */
+          clearRetries();
+          retryTimers.push(setTimeout(function () {
+            if (token !== loadToken || !state.buffering) return;
+            if (state.pos > 500) return;
+            try { widget.play(); } catch (e) {}
+          }, 2500));
+          retryTimers.push(setTimeout(function () {
+            if (token !== loadToken || !state.buffering) return;
+            if (state.pos > 500) return;
+            setBuffering(false);
+            setPlayingUI(false);
+            toast('المتصفح منع التشغيل التلقائي، دوس زرار التشغيل');
+          }, 6000));
+        }
       });
-      widget.bind(SC.Widget.Events.PLAY, function () { if (token === loadToken) setPlayingUI(true); });
-      widget.bind(SC.Widget.Events.PAUSE, function () { if (token === loadToken) setPlayingUI(false); });
+      widget.bind(SC.Widget.Events.PLAY, function () { if (token === loadToken) { state.playing = true; setPlayingUI(true); } });
+      widget.bind(SC.Widget.Events.PAUSE, function () {
+        if (token !== loadToken) return;
+        /* لو الصوت لسه ما بدأش خلينا السبينر شغال لحد ما نحاول تاني */
+        if (state.buffering && state.pos < 500) return;
+        setBuffering(false);
+        setPlayingUI(false);
+      });
       widget.bind(SC.Widget.Events.PLAY_PROGRESS, function (e) {
         if (token !== loadToken) return;
         state.pos = (e && e.currentPosition) || 0;
+        if (state.pos > 500) {
+          if (state.buffering) setBuffering(false);
+          if (!state.playing) setPlayingUI(true);
+        }
         if (!state.dragging) {
           posEl.textContent = fmt(state.pos / 1000);
           setProgress(state.dur ? state.pos / 1000 / state.dur : 0);
@@ -266,6 +308,8 @@
         if (token !== loadToken) return;
         var btn = document.querySelector('.ep[data-i="' + idx + '"]');
         if (btn) btn.classList.add('is-error');
+        clearRetries();
+        setBuffering(false);
         setPlayingUI(false);
         toast('الدرس ده مش متاح للتشغيل على ساوند كلاود');
       });
@@ -281,8 +325,9 @@
 
   function togglePlay() {
     if (!widget || state.epIndex < 0) return;
+    if (state.buffering) { try { widget.play(); } catch (e) {} return; }
     if (state.playing) { widget.pause(); setPlayingUI(false); }
-    else { widget.play(); setPlayingUI(true); }
+    else { setBuffering(true); widget.play(); }
   }
 
   function nextEpisode(auto) {
