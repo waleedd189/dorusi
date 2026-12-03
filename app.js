@@ -1,7 +1,7 @@
 /* الشريط الإسلامي — تطبيق سلاسل دروس صوتية
    كل شيخ له كارت، جواه سلاسله، وكل سلسلة فيها قائمة دروسها.
    التشغيل جوه التطبيق بمشغل ساوند كلاود الرسمي، بشكل شريط كاسيت متحرك. */
-window.__SHARIT_V = '11';
+window.__SHARIT_V = '12';
 
 (function () {
   'use strict';
@@ -100,62 +100,208 @@ window.__SHARIT_V = '11';
     };
   }
 
-  /* ---------- home: كارت لكل شيخ ---------- */
+  /* ---------- كاروسيل الهيرو ---------- */
+  var heroTimer = null, heroResumeT = null, heroIdx = 0, heroCount = 0, heroPaused = false;
+
+  function stopHero() {
+    if (heroTimer) { clearInterval(heroTimer); heroTimer = null; }
+    if (heroResumeT) { clearTimeout(heroResumeT); heroResumeT = null; }
+  }
+  function heroShow(i) {
+    if (!heroCount) return;
+    heroIdx = ((i % heroCount) + heroCount) % heroCount;
+    Array.prototype.forEach.call(document.querySelectorAll('.hero-slide'), function (el, n) {
+      el.classList.toggle('on', n === heroIdx);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.hero-dots button'), function (el, n) {
+      el.classList.toggle('on', n === heroIdx);
+    });
+  }
+  function heroStart() {
+    stopHero();
+    heroPaused = false;
+    if (heroCount < 2) return;
+    heroTimer = setInterval(function () { if (!heroPaused) heroShow(heroIdx + 1); }, 6000);
+  }
+  /* أي لمسة أو وقوف بالماوس بيوقف الدوران، وبيرجع لوحده بعد 9 ثواني سكون */
+  function heroHold(ms) {
+    heroPaused = true;
+    if (heroResumeT) clearTimeout(heroResumeT);
+    heroResumeT = setTimeout(function () { heroPaused = false; }, ms || 9000);
+  }
+
+  /* ---------- الرئيسية (تصميم جديد): هيرو + أرقام + كروت المشايخ ---------- */
   function renderHome() {
     renderTopbar(null);
-    var html = '<div class="home-head"><h1>المشايخ</h1>' +
-      '<p>سلاسل صوتية كاملة، بتشتغل جوه التطبيق زي الشريط.</p></div>';
+    document.querySelector('.wrap').classList.add('wide');
 
-    var grid = SHEIKHS.length > 1;
-    if (grid) html += '<div class="sheikh-grid">';
+    var totalLessons = 0, totalMins = 0;
+    SERIES.forEach(function (s) {
+      totalLessons += s.episodes.length;
+      s.episodes.forEach(function (e) { totalMins += (e.dur || 0); });
+    });
 
+    /* السلسلة المميزة: آخر سلسلة اتسمعت، وإلا أكبر سلسلة */
+    var saved = store.read();
+    var resume = null;
+    Object.keys(saved).forEach(function (sid) {
+      var hit = seriesById(sid);
+      if (!hit) return;
+      var rec = saved[sid] || {};
+      if (!resume || (rec.ep || 0) > resume.ep) {
+        resume = { s: hit.s, i: hit.i, ep: rec.ep || 0, pos: rec.pos || 0 };
+      }
+    });
+    var feat = resume;
+    if (!feat) {
+      var best = 0;
+      SERIES.forEach(function (s, i) { if (s.episodes.length > SERIES[best].episodes.length) best = i; });
+      feat = { s: SERIES[best], i: best, ep: 0, pos: 0 };
+    }
+    var featSheikh = null;
+    SHEIKHS.forEach(function (sh) {
+      if ((sh.series || []).indexOf(feat.s.id) >= 0) featSheikh = sh;
+    });
+
+    var pct = feat.s.episodes.length ? Math.round(((feat.ep + (feat.pos > 20 ? 0.5 : 0)) / feat.s.episodes.length) * 100) : 0;
+
+    /* --- شرائح الهيرو: بتدور على الشيوخ (شيخ في كل شريحة) --- */
+    var slides = [];
+    SHEIKHS.forEach(function (sh) {
+      var list = sh.series.map(seriesById).filter(Boolean);
+      var res = null;
+      list.forEach(function (x) {
+        var rec = saved[x.s.id];
+        if (rec && ((rec.ep || 0) > 0 || (rec.pos || 0) > 20)) {
+          if (!res || (rec.ep || 0) > res.ep) res = { s: x.s, ep: rec.ep || 0, pos: rec.pos || 0 };
+        }
+      });
+      var lessons = list.reduce(function (a, x) { return a + x.s.episodes.length; }, 0);
+      var mins = list.reduce(function (a, x) {
+        return a + x.s.episodes.reduce(function (b, e) { return b + (e.dur || 0); }, 0);
+      }, 0);
+      slides.push({ sh: sh, list: list, res: res, lessons: lessons, mins: mins });
+    });
+    /* اللي عنده سلسلة مكمّلة يظهر الأول */
+    slides.sort(function (a, b) { return (b.res ? 1 : 0) - (a.res ? 1 : 0); });
+
+    var html = '';
+
+    /* --- الهيرو (كاروسيل الشيوخ) --- */
+    html += '<section class="hero" id="hero"><div class="hero-slides">';
+    slides.forEach(function (sl, n) {
+      var sh = sl.sh;
+      var one = sl.list.length === 1 ? sl.list[0].s : null;
+      var primary, secondary = null;
+      if (sl.res) {
+        primary = { href: '#/s/' + encodeURIComponent(sl.res.s.id), label: 'كمّل الدرس ' + (sl.res.ep + 1) };
+        if (sl.list.length > 1) secondary = { href: '#/sh/' + encodeURIComponent(sh.id), label: 'كل السلاسل' };
+      } else if (one) {
+        primary = { href: '#/s/' + encodeURIComponent(one.id), label: 'شغّل السلسلة' };
+        secondary = { href: '#/sh/' + encodeURIComponent(sh.id), label: 'صفحة الشيخ' };
+      } else {
+        primary = { href: '#/sh/' + encodeURIComponent(sh.id), label: 'تصفح السلاسل' };
+        if (sl.list[0]) secondary = {
+          href: '#/s/' + encodeURIComponent(sl.list[0].s.id),
+          label: 'شغّل «' + (sl.list[0].s.shortTitle || sl.list[0].s.title) + '»'
+        };
+      }
+      var pct = sl.res && sl.res.s.episodes.length
+        ? Math.round(((sl.res.ep + (sl.res.pos > 20 ? 0.5 : 0)) / sl.res.s.episodes.length) * 100) : 0;
+
+      html += '<div class="hero-slide' + (n === 0 ? ' on' : '') + '" data-i="' + n + '">' +
+        '<div class="hero-bg" style="background-image:url(\'' + esc(sh.photo) + '\')"></div>' +
+        '<div class="hero-veil"></div>' +
+        '<div class="hero-in">' +
+          '<img class="hero-pic" src="' + esc(sh.photo) + '" alt="' + esc(sh.name) + '">' +
+          '<span class="hero-tag">' + (sl.res ? 'كمّل سلسلتك' : esc(sh.role || 'شيخ')) + '</span>' +
+          '<h1>' + esc(sh.name) + '</h1>' +
+          '<p class="hero-sub">' + sl.list.length + ' سلسلة · ' + sl.lessons + ' درس · ' +
+            Math.round(sl.mins / 3600) + ' ساعة</p>' +
+          (sl.res ? '<div class="hero-prog"><i style="width:' + pct + '%"></i></div>' +
+            '<p class="hero-pos">' + esc(sl.res.s.shortTitle || sl.res.s.title) + ' · الدرس ' +
+            (sl.res.ep + 1) + ' من ' + sl.res.s.episodes.length +
+            (sl.res.pos > 20 ? ' · وقفت عند ' + fmt(sl.res.pos) : '') + '</p>' : '') +
+          '<div class="hero-actions">' +
+            '<a class="btn-gold" href="' + primary.href + '">' +
+              '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72c0 .8.87 1.29 1.55.87l10.3-6.86a1.05 1.05 0 0 0 0-1.74L9.55 4.27A1.03 1.03 0 0 0 8 5.14z"/></svg>' +
+              esc(primary.label) + '</a>' +
+            (secondary ? '<a class="btn-ghost" href="' + secondary.href + '">' + esc(secondary.label) + '</a>' : '') +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    });
+    html += '</div><div class="hero-dots">';
+    slides.forEach(function (sl, n) {
+      html += '<button type="button" data-i="' + n + '"' + (n === 0 ? ' class="on"' : '') +
+        ' aria-label="' + esc(sl.sh.name) + '"></button>';
+    });
+    html += '</div></section>';
+
+    /* --- أرقام المكتبة --- */
+    html += '<div class="stats">' +
+      '<div><b>' + SHEIKHS.length + '</b><span>شيخ</span></div>' +
+      '<div><b>' + SERIES.length + '</b><span>سلسلة</span></div>' +
+      '<div><b>' + totalLessons + '</b><span>درس</span></div>' +
+      '<div><b>' + Math.round(totalMins / 3600) + '</b><span>ساعة</span></div>' +
+    '</div>';
+
+    /* --- المشايخ --- */
+    html += '<div class="sec-head"><h2>المشايخ</h2><span class="count">' + SHEIKHS.length + ' مشايخ</span></div>';
+    html += '<div class="sheikh-grid">';
     SHEIKHS.forEach(function (sh) {
       var list = sh.series.map(seriesById).filter(Boolean);
       var lessons = list.reduce(function (a, x) { return a + x.s.episodes.length; }, 0);
       var mins = list.reduce(function (a, x) {
         return a + x.s.episodes.reduce(function (b, e) { return b + (e.dur || 0); }, 0);
       }, 0);
-      if (grid) {
-        html += '<a class="poster-card" href="#/sh/' + encodeURIComponent(sh.id) + '">' +
-          '<div class="pc-img"><img src="' + esc(sh.photo) + '" alt="' + esc(sh.name) + '">' +
-          '<div class="pc-grad"></div>' +
-          '<div class="pc-name"><h2>' + esc(sh.name) + '</h2>' +
-          '<div class="role">' + esc(sh.role || '') + '</div></div></div>' +
-          '<div class="pc-meta"><span><b>' + list.length + '</b> سلسلة</span>' +
-          '<span><b>' + lessons + '</b> درس</span>' +
-          '<span><b>' + Math.round(mins / 3600) + '</b> ساعة</span></div></a>';
-        return;
-      }
-      html += '<div class="sheikh-card">'
-      var lessons = list.reduce(function (a, x) { return a + x.s.episodes.length; }, 0);
-      var mins = list.reduce(function (a, x) {
-        return a + x.s.episodes.reduce(function (b, e) { return b + (e.dur || 0); }, 0);
-      }, 0);
-      html += '<div class="sheikh-card">' +
-        '<a class="poster" href="#/sh/' + encodeURIComponent(sh.id) + '">' +
-          '<img src="' + esc(sh.photo) + '" alt="' + esc(sh.name) + '">' +
-          '<div class="name"><h2>' + esc(sh.name) + '</h2>' +
-          '<div class="role">' + esc(sh.role || '') + '</div></div>' +
-        '</a>' +
-        '<div class="body">' +
-          '<div class="counts"><span><b>' + list.length + '</b> سلسلة</span>' +
-          '<span><b>' + lessons + '</b> درس</span>' +
-          '<span><b>' + Math.round(mins / 3600) + '</b> ساعة</span></div>' +
-          '<div class="series-mini">';
-      list.forEach(function (x) {
-        html += '<a class="mini" href="#/s/' + encodeURIComponent(x.s.id) + '">' +
-          '<span class="dot"></span>' +
-          '<span class="t">' + esc(x.s.title) + '</span>' +
-          '<span class="n">' + x.s.episodes.length + ' درس</span>' +
-          '<span class="go"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></span></a>';
-      });
-      html += '</div></div></div>';
+      html += '<a class="poster-card" href="#/sh/' + encodeURIComponent(sh.id) + '">' +
+        '<div class="pc-img"><img src="' + esc(sh.photo) + '" alt="' + esc(sh.name) + '">' +
+        '<div class="pc-grad"></div>' +
+        '<div class="pc-name"><h2>' + esc(sh.name) + '</h2>' +
+        '<div class="role">' + esc(sh.role || '') + '</div></div></div>' +
+        '<div class="pc-meta"><span><b>' + list.length + '</b> سلسلة</span>' +
+        '<span><b>' + lessons + '</b> درس</span>' +
+        '<span><b>' + Math.round(mins / 3600) + '</b> ساعة</span></div></a>';
     });
-    if (grid) html += '</div>';
+    html += '</div>';
 
     html += '<p class="foot-note"><b>ملاحظة:</b> الدروس متجمعة على ساوند كلاود، والتطبيق بيشغلها بمشغل ساوند كلاود الرسمي. لو صاحب السلسلة مسح درس أو منع تشغيله، الدرس ده مش هيشتغل هنا.</p>';
     view.innerHTML = html;
     window.scrollTo(0, 0);
+
+    /* تشغيل الكاروسيل + اللمس/السحب */
+    heroCount = slides.length;
+    heroIdx = 0;
+    heroStart();
+    var hero = document.getElementById('hero');
+    if (hero && heroCount > 1) {
+      var sx = 0, sy = 0, dragging = false;
+      Array.prototype.forEach.call(hero.querySelectorAll('.hero-dots button'), function (b) {
+        b.addEventListener('click', function () {
+          heroShow(parseInt(b.getAttribute('data-i'), 10));
+          heroHold(9000);
+        });
+      });
+      hero.addEventListener('mouseenter', function () { heroPaused = true; });
+      hero.addEventListener('mouseleave', function () { heroHold(1500); });
+      hero.addEventListener('touchstart', function (e) {
+        var t = e.touches[0];
+        sx = t.clientX; sy = t.clientY; dragging = true;
+        heroPaused = true;
+      }, { passive: true });
+      hero.addEventListener('touchmove', function () { heroPaused = true; }, { passive: true });
+      hero.addEventListener('touchend', function (e) {
+        if (!dragging) return;
+        dragging = false;
+        var t = e.changedTouches[0];
+        var dx = t.clientX - sx, dy = t.clientY - sy;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) heroShow(heroIdx + (dx < 0 ? 1 : -1));
+        heroHold(9000);
+      }, { passive: true });
+      hero.addEventListener('pointerdown', function () { heroPaused = true; });
+      hero.addEventListener('pointerup', function () { heroHold(9000); });
+    }
   }
 
   /* ---------- صفحة الشيخ: سلاسله ---------- */
@@ -163,6 +309,8 @@ window.__SHARIT_V = '11';
     var sh = null;
     for (var i = 0; i < SHEIKHS.length; i++) if (SHEIKHS[i].id === shId) sh = SHEIKHS[i];
     if (!sh) { renderHome(); return; }
+    stopHero();
+    document.querySelector('.wrap').classList.remove('wide');
     renderTopbar(sh.name, '#/');
     var list = sh.series.map(seriesById).filter(Boolean);
     var html = '<div class="list-head"><h2>سلاسل ' + esc(sh.name) + '</h2>' +
@@ -185,6 +333,8 @@ window.__SHARIT_V = '11';
   /* ---------- صفحة السلسلة: قائمة الدروس ---------- */
   function renderSeries(si) {
     var s = SERIES[si];
+    stopHero();
+    document.querySelector('.wrap').classList.remove('wide');
     var owner = sheikhIdOf(s.id);
     renderTopbar(s.title, owner ? '#/sh/' + encodeURIComponent(owner) : '#/');
     var saved = store.get(s.id);
@@ -525,5 +675,5 @@ window.__SHARIT_V = '11';
   window.addEventListener('hashchange', route);
   route();
 
-  window.__sharit = { state: state, play: playEpisode, widget: function () { return widget; } };
+  window.__sharit = { state: state, play: playEpisode, widget: function () { return widget; }, hero: function () { return { show: heroShow, idx: function () { return heroIdx; }, count: heroCount, hold: heroHold }; } };
 })();
