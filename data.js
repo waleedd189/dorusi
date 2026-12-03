@@ -1,4 +1,18 @@
-/* بيانات السلاسل — كل درس مرتبط بتراك على ساوند كلاود */
+/* بيانات التطبيق — شيوخ، وسلاسل، ودروس كل سلسلة (روابط ساوند كلاود) */
+var SHEIKHS = [
+  {
+    "id": "sergany",
+    "name": "د. راغب السرجاني",
+    "role": "مؤرخ إسلامي",
+    "photo": "https://i1.sndcdn.com/artworks-tz2kC4yZ6Vtq4nui-fFYrfQ-large.jpg",
+    "series": [
+      "khilafa",
+      "fitna",
+      "misr"
+    ]
+  }
+];
+
 var SERIES = [
   {
     "id": "khilafa",
@@ -1068,7 +1082,8 @@ var SERIES = [
         "title": "الطريق إلى بابليون",
         "dur": 1777
       }
-    ]
+    ],
+    "sheikhId": "sergany"
   },
   {
     "id": "fitna",
@@ -1268,7 +1283,8 @@ var SERIES = [
         "title": "الأعداد الحقيقية للصحابة في معركة صفين",
         "dur": 1722
       }
-    ]
+    ],
+    "sheikhId": "sergany"
   },
   {
     "id": "misr",
@@ -1318,6 +1334,7 @@ var SERIES = [
         "title": "مصر في أحداث النهاية",
         "dur": 2279
       }
-    ]
+    ],
+    "sheikhId": "sergany"
   }
 ];
