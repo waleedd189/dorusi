@@ -1,12 +1,13 @@
-/* دروسي — تطبيق سلاسل الدروس (نموذج أولي)
-   كل سلسلة = مجموعة دروس على ساوند كلاود، والتشغيل جوه التطبيق
-   عن طريق مشغل ساوند كلاود الرسمي (Widget API). */
+/* الشريط الإسلامي — تطبيق سلاسل دروس صوتية
+   كل شيخ له كارت، جواه سلاسله، وكل سلسلة فيها قائمة دروسها.
+   التشغيل جوه التطبيق بمشغل ساوند كلاود الرسمي، بشكل شريط كاسيت متحرك. */
 (function () {
   'use strict';
 
   var view = document.getElementById('view');
   var topbar = document.getElementById('topbar');
   var player = document.getElementById('player');
+  var cassette = document.querySelector('.cassette');
   var iframe = document.getElementById('scw');
   var seek = document.getElementById('seek');
   var posEl = document.getElementById('pos');
@@ -20,35 +21,21 @@
 
   var widget = null;
   var loadToken = 0;
-  var state = {
-    seriesIndex: -1,
-    epIndex: -1,
-    playing: false,
-    dragging: false,
-    pos: 0,
-    dur: 0
-  };
+  var state = { seriesIndex: -1, epIndex: -1, playing: false, dragging: false, pos: 0, dur: 0 };
 
-  /* ---------- تخزين محلي (اختياري) ---------- */
   var store = {
     read: function () {
-      try { return JSON.parse(localStorage.getItem('drosi.v1') || '{}') || {}; }
-      catch (e) { return {}; }
+      try { return JSON.parse(localStorage.getItem('sharit.v1') || '{}') || {}; } catch (e) { return {}; }
     },
-    write: function (obj) {
-      try { localStorage.setItem('drosi.v1', JSON.stringify(obj)); } catch (e) {}
-    },
+    write: function (o) { try { localStorage.setItem('sharit.v1', JSON.stringify(o)); } catch (e) {} },
     save: function (seriesId, epIndex, posMs) {
       var all = store.read();
       all[seriesId] = { ep: epIndex, pos: Math.max(0, Math.round(posMs / 1000)) };
       store.write(all);
     },
-    get: function (seriesId) {
-      return store.read()[seriesId] || null;
-    }
+    get: function (seriesId) { return store.read()[seriesId] || null; }
   };
 
-  /* ---------- أدوات ---------- */
   function fmt(sec) {
     sec = Math.max(0, Math.round(sec || 0));
     var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
@@ -57,8 +44,7 @@
   }
   function totalLabel(series) {
     var t = series.episodes.reduce(function (a, e) { return a + (e.dur || 0); }, 0);
-    var h = Math.round(t / 3600);
-    var m = Math.round((t % 3600) / 60);
+    var h = Math.round(t / 3600), m = Math.round((t % 3600) / 60);
     if (h >= 1) return h + ' ساعة و' + (m ? m + ' دقايق' : '');
     return m + ' دقيقة';
   }
@@ -74,69 +60,107 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { toastEl.classList.remove('show'); }, 3200);
   }
-
-  /* ---------- الرسم ---------- */
-  function renderTopbar(series) {
-    if (!series) {
-      topbar.innerHTML = '<div class="brand"><span class="dot"></span>دروسي <small>سلاسل الدروس</small></div>';
-    } else {
-      topbar.innerHTML =
-        '<button class="back" id="backBtn" aria-label="رجوع">' +
-          '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>' +
-        '</button>' +
-        '<div class="brand" style="font-size:16px;font-weight:600">' + esc(series.shortTitle || series.title) + '</div>';
-      document.getElementById('backBtn').onclick = function () { location.hash = '#/'; };
-    }
+  function seriesById(id) {
+    for (var i = 0; i < SERIES.length; i++) if (SERIES[i].id === id) return { s: SERIES[i], i: i };
+    return null;
   }
 
+  /* ---------- top bar ---------- */
+  function brandHtml(sub) {
+    return '<div class="brand"><span class="logo"><i></i><i></i><i></i></span>الشريط الإسلامي' +
+      (sub ? ' <small>' + esc(sub) + '</small>' : '') + '</div>';
+  }
+  function renderTopbar(title) {
+    if (!title) {
+      topbar.innerHTML = brandHtml('سلاسل الدروس');
+      return;
+    }
+    topbar.innerHTML =
+      '<button class="back" id="backBtn" aria-label="رجوع">' +
+        '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>' +
+      '</button><div class="bar-title">' + esc(title) + '</div>';
+    document.getElementById('backBtn').onclick = function () { history.back(); };
+  }
+
+  /* ---------- home: كارت لكل شيخ ---------- */
   function renderHome() {
     renderTopbar(null);
-    var html = '' +
-      '<div class="home-head">' +
-        '<h1>الدروس</h1>' +
-        '<p>سلاسل كاملة، والدروس بتشتغل جوه التطبيق من غير ما تفتح ساوند كلاود.</p>' +
-      '</div><div class="series-list">';
-    SERIES.forEach(function (s, i) {
-      var saved = store.get(s.id);
-      var resume = '';
-      if (saved && typeof saved.ep === 'number' && s.episodes[saved.ep]) {
-        resume = '<span class="resume">' +
-          '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72c0 .8.87 1.29 1.55.87l10.3-6.86a1.05 1.05 0 0 0 0-1.74L9.55 4.27A1.03 1.03 0 0 0 8 5.14z"/></svg>' +
-          'كمّل من الدرس ' + (saved.ep + 1) + '</span>';
-      }
-      html += '<a class="series-card" href="#/s/' + encodeURIComponent(s.id) + '">' +
-        '<img src="' + esc(s.artwork) + '" alt="" loading="lazy">' +
-        '<div class="meta">' +
-          '<h2>' + esc(s.title) + '</h2>' +
-          '<p class="sub">' + s.episodes.length + ' درس · ' + esc(s.sheikh) + '</p>' +
-          resume +
-        '</div></a>';
+    var html = '<div class="home-head"><h1>المشايخ</h1>' +
+      '<p>سلاسل صوتية كاملة، بتشتغل جوه التطبيق زي الشريط.</p></div>';
+
+    SHEIKHS.forEach(function (sh) {
+      var list = sh.series.map(seriesById).filter(Boolean);
+      var lessons = list.reduce(function (a, x) { return a + x.s.episodes.length; }, 0);
+      var mins = list.reduce(function (a, x) {
+        return a + x.s.episodes.reduce(function (b, e) { return b + (e.dur || 0); }, 0);
+      }, 0);
+      html += '<div class="sheikh-card">' +
+        '<a class="poster" href="#/sh/' + encodeURIComponent(sh.id) + '">' +
+          '<img src="' + esc(sh.photo) + '" alt="' + esc(sh.name) + '">' +
+          '<div class="name"><h2>' + esc(sh.name) + '</h2>' +
+          '<div class="role">' + esc(sh.role || '') + '</div></div>' +
+        '</a>' +
+        '<div class="body">' +
+          '<div class="counts"><span><b>' + list.length + '</b> سلسلة</span>' +
+          '<span><b>' + lessons + '</b> درس</span>' +
+          '<span><b>' + Math.round(mins / 3600) + '</b> ساعة</span></div>' +
+          '<div class="series-mini">';
+      list.forEach(function (x) {
+        html += '<a class="mini" href="#/s/' + encodeURIComponent(x.s.id) + '">' +
+          '<span class="dot"></span>' +
+          '<span class="t">' + esc(x.s.title) + '</span>' +
+          '<span class="n">' + x.s.episodes.length + ' درس</span>' +
+          '<span class="go"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></span></a>';
+      });
+      html += '</div></div></div>';
     });
-    html += '</div>' +
-      '<p class="foot-note"><b>ملاحظة:</b> الدروس دي متجمعة على ساوند كلاود، والتطبيق بيشغلها بمشغل ساوند كلاود الرسمي. لو صاحب السلسلة مسح درس أو منع تشغيله، الدرس ده مش هيشتغل هنا.</p>';
+
+    html += '<p class="foot-note"><b>ملاحظة:</b> الدروس متجمعة على ساوند كلاود، والتطبيق بيشغلها بمشغل ساوند كلاود الرسمي. لو صاحب السلسلة مسح درس أو منع تشغيله، الدرس ده مش هيشتغل هنا.</p>';
     view.innerHTML = html;
     window.scrollTo(0, 0);
   }
 
+  /* ---------- صفحة الشيخ: سلاسله ---------- */
+  function renderSheikh(shId) {
+    var sh = null;
+    for (var i = 0; i < SHEIKHS.length; i++) if (SHEIKHS[i].id === shId) sh = SHEIKHS[i];
+    if (!sh) { renderHome(); return; }
+    renderTopbar(sh.name);
+    var list = sh.series.map(seriesById).filter(Boolean);
+    var html = '<div class="list-head"><h2>سلاسل ' + esc(sh.name) + '</h2>' +
+      '<span class="count">' + list.length + ' سلسلة</span></div>';
+    list.forEach(function (x) {
+      var saved = store.get(x.s.id);
+      var pct = 0;
+      if (saved && x.s.episodes.length) pct = Math.min(100, Math.round(((saved.ep + 1) / x.s.episodes.length) * 100));
+      html += '<a class="ser-card" href="#/s/' + encodeURIComponent(x.s.id) + '">' +
+        '<img src="' + esc(x.s.artwork) + '" alt="">' +
+        '<div class="meta"><h3>' + esc(x.s.title) + '</h3>' +
+        '<p class="sub">' + x.s.episodes.length + ' درس · ' + totalLabel(x.s) + '</p>' +
+        (pct ? '<div class="prog"><i style="width:' + pct + '%"></i></div>' : '') +
+        '</div></a>';
+    });
+    view.innerHTML = html;
+    window.scrollTo(0, 0);
+  }
+
+  /* ---------- صفحة السلسلة: قائمة الدروس ---------- */
   function renderSeries(si) {
     var s = SERIES[si];
-    renderTopbar(s);
+    renderTopbar(s.title);
     var saved = store.get(s.id);
     var startIdx = (saved && s.episodes[saved.ep]) ? saved.ep : 0;
-    var label = (saved && saved.ep > 0) ? 'كمّل من الدرس ' + (saved.ep + 1) : 'ابدأ من الأول';
+    var label = (saved && saved.ep > 0) ? 'كمّل من الدرس ' + (saved.ep + 1) : 'شغّل السلسلة';
 
-    var html = '' +
-      '<section class="series-hero">' +
-        '<img class="cover" src="' + esc(s.artwork) + '" alt="' + esc(s.title) + '">' +
-        '<h1>' + esc(s.title) + '</h1>' +
-        '<p class="sub">' + s.episodes.length + ' درس · ' + totalLabel(s) + ' · ' + esc(s.sheikh) + '</p>' +
-        (s.desc ? '<p class="desc">' + esc(s.desc) + '</p>' : '') +
-        '<button class="primary" id="startBtn">' +
-          '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72c0 .8.87 1.29 1.55.87l10.3-6.86a1.05 1.05 0 0 0 0-1.74L9.55 4.27A1.03 1.03 0 0 0 8 5.14z"/></svg>' +
-          esc(label) +
-        '</button>' +
-      '</section>' +
-      '<div class="list-head"><h2>الدروس</h2><span class="count">' + s.episodes.length + ' درس</span></div>' +
+    var html = '<div class="tape-head">' +
+      '<img src="' + esc(s.artwork) + '" alt="">' +
+      '<div class="info"><h1>' + esc(s.title) + '</h1>' +
+      '<p class="sub"><b>' + s.episodes.length + '</b> درس · ' + totalLabel(s) + '</p>' +
+      '<button class="play-all" id="startBtn">' +
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72c0 .8.87 1.29 1.55.87l10.3-6.86a1.05 1.05 0 0 0 0-1.74L9.55 4.27A1.03 1.03 0 0 0 8 5.14z"/></svg>' +
+        esc(label) + '</button>' +
+      '</div></div>' +
+      '<div class="list-head"><h2>قائمة الدروس</h2><span class="count">' + s.episodes.length + ' درس</span></div>' +
       '<ol class="episodes">';
 
     s.episodes.forEach(function (ep, i) {
@@ -156,9 +180,7 @@
       playEpisode(si, startIdx, true, from);
     };
     Array.prototype.forEach.call(view.querySelectorAll('.ep'), function (btn) {
-      btn.onclick = function () {
-        playEpisode(si, parseInt(btn.getAttribute('data-i'), 10), true);
-      };
+      btn.onclick = function () { playEpisode(si, parseInt(btn.getAttribute('data-i'), 10), true); };
     });
     highlight();
     window.scrollTo(0, 0);
@@ -179,11 +201,11 @@
     });
   }
 
-  /* ---------- المشغل ---------- */
+  /* ---------- player ---------- */
   function widgetUrl(trackId, autoplay) {
     return 'https://w.soundcloud.com/player/?url=' +
       encodeURIComponent('https://api.soundcloud.com/tracks/' + trackId) +
-      '&color=%233cb27c&auto_play=' + (autoplay ? 'true' : 'false') +
+      '&color=%23d4af37&auto_play=' + (autoplay ? 'true' : 'false') +
       '&hide_related=true&show_comments=false&show_user=false&show_reposts=false&visual=false';
   }
 
@@ -192,6 +214,7 @@
     icoPlay.classList.toggle('hidden', playing);
     icoPause.classList.toggle('hidden', !playing);
     toggleBtn.setAttribute('aria-label', playing ? 'إيقاف مؤقت' : 'تشغيل');
+    cassette.classList.toggle('playing', playing);
     highlight();
   }
 
@@ -208,7 +231,7 @@
 
     player.classList.add('is-open');
     nowTitle.textContent = ep.title;
-    nowSub.textContent = s.shortTitle + ' · الدرس ' + (idx + 1);
+    nowSub.textContent = s.title + ' · الدرس ' + (idx + 1);
     posEl.textContent = '0:00';
     durEl.textContent = fmt(state.dur);
     setProgress(0);
@@ -218,9 +241,7 @@
     var token = ++loadToken;
     iframe.onload = function () {
       if (token !== loadToken) return;
-      try {
-        widget = SC.Widget(iframe);
-      } catch (e) { return; }
+      try { widget = SC.Widget(iframe); } catch (e) { return; }
       widget.bind(SC.Widget.Events.READY, function () {
         if (token !== loadToken) return;
         widget.getDuration(function (d) {
@@ -230,14 +251,8 @@
         if (startSec && startSec > 0) widget.seekTo(Math.round(startSec * 1000));
         if (autoplay) widget.play();
       });
-      widget.bind(SC.Widget.Events.PLAY, function () {
-        if (token !== loadToken) return;
-        setPlayingUI(true);
-      });
-      widget.bind(SC.Widget.Events.PAUSE, function () {
-        if (token !== loadToken) return;
-        setPlayingUI(false);
-      });
+      widget.bind(SC.Widget.Events.PLAY, function () { if (token === loadToken) setPlayingUI(true); });
+      widget.bind(SC.Widget.Events.PAUSE, function () { if (token === loadToken) setPlayingUI(false); });
       widget.bind(SC.Widget.Events.PLAY_PROGRESS, function (e) {
         if (token !== loadToken) return;
         state.pos = (e && e.currentPosition) || 0;
@@ -246,10 +261,7 @@
           setProgress(state.dur ? state.pos / 1000 / state.dur : 0);
         }
       });
-      widget.bind(SC.Widget.Events.FINISH, function () {
-        if (token !== loadToken) return;
-        nextEpisode(true);
-      });
+      widget.bind(SC.Widget.Events.FINISH, function () { if (token === loadToken) nextEpisode(true); });
       widget.bind(SC.Widget.Events.ERROR, function () {
         if (token !== loadToken) return;
         var btn = document.querySelector('.ep[data-i="' + idx + '"]');
@@ -302,7 +314,6 @@
     }, 120);
   }
 
-  /* ---------- أحداث الواجهة ---------- */
   toggleBtn.onclick = togglePlay;
   document.getElementById('next').onclick = function () { nextEpisode(false); };
   document.getElementById('prev').onclick = prevEpisode;
@@ -323,30 +334,25 @@
     if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); togglePlay(); }
   });
 
-  // حفظ الموضع دورياً
   setInterval(function () {
     var s = SERIES[state.seriesIndex];
     if (s && state.epIndex >= 0 && state.pos > 0) store.save(s.id, state.epIndex, state.pos);
   }, 5000);
 
-  /* ---------- التوجيه ---------- */
+  /* ---------- routing ---------- */
   function route() {
     var h = location.hash || '#/';
-    var m = h.match(/^#\/s\/(.+)$/);
-    if (m) {
-      var id = decodeURIComponent(m[1]);
-      var si = SERIES.findIndex(function (s) { return s.id === id; });
-      if (si >= 0) { renderSeries(si); return; }
+    var mS = h.match(/^#\/s\/(.+)$/);
+    var mH = h.match(/^#\/sh\/(.+)$/);
+    if (mS) {
+      var hit = seriesById(decodeURIComponent(mS[1]));
+      if (hit) { renderSeries(hit.i); return; }
     }
+    if (mH) { renderSheikh(decodeURIComponent(mH[1])); return; }
     renderHome();
   }
   window.addEventListener('hashchange', route);
   route();
 
-  // للاختبار الآلي فقط
-  window.__drosi = {
-    state: state,
-    play: playEpisode,
-    widget: function () { return widget; }
-  };
+  window.__sharit = { state: state, play: playEpisode, widget: function () { return widget; } };
 })();
