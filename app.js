@@ -1,7 +1,7 @@
 /* الشريط الإسلامي — تطبيق سلاسل دروس صوتية
    كل شيخ له كارت، جواه سلاسله، وكل سلسلة فيها قائمة دروسها.
    التشغيل جوه التطبيق بمشغل ساوند كلاود الرسمي، بشكل شريط كاسيت متحرك. */
-window.__SHARIT_V = '6';
+window.__SHARIT_V = '7';
 
 (function () {
   'use strict';
@@ -301,9 +301,10 @@ window.__SHARIT_V = '6';
         if (token !== loadToken) return;
         state.pos = (e && e.currentPosition) || 0;
         if (state.cancelled) { try { widget.pause(); } catch (err) {} return; }
-        if (state.pos > 500) {
-          if (state.buffering) setBuffering(false);
-          if (!state.playing) setPlayingUI(true);
+        if (state.pos > 500 && state.buffering) {
+          /* first real progress: spinner -> play icon, without touching a pause the user made */
+          setBuffering(false);
+          if (!state.cancelled) setPlayingUI(true);
         }
         if (!state.dragging) {
           posEl.textContent = fmt(state.pos / 1000);
