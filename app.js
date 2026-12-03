@@ -1,7 +1,7 @@
 /* الشريط الإسلامي — تطبيق سلاسل دروس صوتية
    كل شيخ له كارت، جواه سلاسله، وكل سلسلة فيها قائمة دروسها.
    التشغيل جوه التطبيق بمشغل ساوند كلاود الرسمي، بشكل شريط كاسيت متحرك. */
-window.__SHARIT_V = '5';
+window.__SHARIT_V = '6';
 
 (function () {
   'use strict';
@@ -23,7 +23,7 @@ window.__SHARIT_V = '5';
 
   var widget = null;
   var loadToken = 0;
-  var state = { seriesIndex: -1, epIndex: -1, playing: false, buffering: false, dragging: false, pos: 0, dur: 0 };
+  var state = { seriesIndex: -1, epIndex: -1, playing: false, buffering: false, dragging: false, cancelled: false, pos: 0, dur: 0 };
   var retryTimers = [];
 
   function clearRetries() {
@@ -251,6 +251,7 @@ window.__SHARIT_V = '5';
     setProgress(0);
     setPlayingUI(false);
     setBuffering(!!autoplay);
+    state.cancelled = false;
     clearRetries();
     highlight();
 
@@ -265,17 +266,17 @@ window.__SHARIT_V = '5';
           if (d && d > 0) { state.dur = Math.round(d / 1000); durEl.textContent = fmt(state.dur); }
         });
         if (startSec && startSec > 0) widget.seekTo(Math.round(startSec * 1000));
-        if (autoplay) {
+        if (autoplay && !state.cancelled) {
           widget.play();
           /* لو الصوت ما اشتغلش (سياسة التشغيل التلقائي في المتصفح) بنحاول تاني، وبعدين بنقول للمستخدم */
           clearRetries();
           retryTimers.push(setTimeout(function () {
-            if (token !== loadToken || !state.buffering) return;
+            if (token !== loadToken || !state.buffering || state.cancelled) return;
             if (state.pos > 500) return;
             try { widget.play(); } catch (e) {}
           }, 2500));
           retryTimers.push(setTimeout(function () {
-            if (token !== loadToken || !state.buffering) return;
+            if (token !== loadToken || !state.buffering || state.cancelled) return;
             if (state.pos > 500) return;
             setBuffering(false);
             setPlayingUI(false);
@@ -283,7 +284,12 @@ window.__SHARIT_V = '5';
           }, 6000));
         }
       });
-      widget.bind(SC.Widget.Events.PLAY, function () { if (token === loadToken) { state.playing = true; setPlayingUI(true); } });
+      widget.bind(SC.Widget.Events.PLAY, function () {
+        if (token !== loadToken) return;
+        if (state.cancelled) { try { widget.pause(); } catch (e) {} return; }
+        state.playing = true;
+        setPlayingUI(true);
+      });
       widget.bind(SC.Widget.Events.PAUSE, function () {
         if (token !== loadToken) return;
         /* لو الصوت لسه ما بدأش خلينا السبينر شغال لحد ما نحاول تاني */
@@ -294,6 +300,7 @@ window.__SHARIT_V = '5';
       widget.bind(SC.Widget.Events.PLAY_PROGRESS, function (e) {
         if (token !== loadToken) return;
         state.pos = (e && e.currentPosition) || 0;
+        if (state.cancelled) { try { widget.pause(); } catch (err) {} return; }
         if (state.pos > 500) {
           if (state.buffering) setBuffering(false);
           if (!state.playing) setPlayingUI(true);
@@ -324,10 +331,20 @@ window.__SHARIT_V = '5';
   }
 
   function togglePlay() {
-    if (!widget || state.epIndex < 0) return;
-    if (state.buffering) { try { widget.play(); } catch (e) {} return; }
+    if (state.epIndex < 0) return;
+    if (state.buffering) { stopPlayback(); return; }
+    if (!widget) { state.cancelled = false; playEpisode(state.seriesIndex, state.epIndex, true, state.pos > 2000 ? state.pos / 1000 : 0); return; }
     if (state.playing) { widget.pause(); setPlayingUI(false); }
-    else { setBuffering(true); widget.play(); }
+    else { state.cancelled = false; setBuffering(true); widget.play(); }
+  }
+
+  /* بنوقف التشغيل ونلغي أي تحميل لسه ما بدأش (عشان الصوت ما يشتغلش لوحده بعدين) */
+  function stopPlayback() {
+    clearRetries();
+    state.cancelled = true;
+    setBuffering(false);
+    setPlayingUI(false);
+    if (widget) { try { widget.pause(); } catch (e) {} }
   }
 
   function nextEpisode(auto) {
@@ -393,6 +410,8 @@ window.__SHARIT_V = '5';
       var hit = seriesById(decodeURIComponent(mS[1]));
       if (hit) { renderSeries(hit.i); return; }
     }
+    /* خرجنا من صفحة السلسلة: بنوقف الصوت بدل ما يفضل شغال على الرئيسية */
+    if (state.epIndex >= 0) stopPlayback();
     if (mH) { renderSheikh(decodeURIComponent(mH[1])); return; }
     renderHome();
   }
