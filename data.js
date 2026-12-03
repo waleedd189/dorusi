@@ -4,7 +4,7 @@ var SHEIKHS = [
     "id": "sergany",
     "name": "د. راغب السرجاني",
     "role": "مؤرخ إسلامي",
-    "photo": "https://i1.sndcdn.com/artworks-tz2kC4yZ6Vtq4nui-fFYrfQ-large.jpg",
+    "photo": "https://i1.sndcdn.com/artworks-tz2kC4yZ6Vtq4nui-fFYrfQ-t500x500.jpg",
     "series": [
       "khilafa",
       "fitna",
@@ -29,7 +29,7 @@ var SERIES = [
     "title": "قصة الخلافة الراشدة",
     "shortTitle": "الخلافة الراشدة",
     "sheikh": "د. راغب السرجاني",
-    "artwork": "https://i1.sndcdn.com/artworks-tz2kC4yZ6Vtq4nui-fFYrfQ-large.jpg",
+    "artwork": "https://i1.sndcdn.com/artworks-tz2kC4yZ6Vtq4nui-fFYrfQ-t500x500.jpg",
     "desc": "سلسلة متجددة تضاف تباعاً بإذن الله فور نشرها علي قناة الدكتور راغب السرجاني يتكلم فيها الدكتور راغب السرجاني عن قصة الخافة الراشدة و أهمية تلك الحقبة التاريخية و أهمية تأسي المسلمين بها و الرجوع إليها .",
     "episodes": [
       {
@@ -1301,7 +1301,7 @@ var SERIES = [
     "title": "مصر في القرآن والسنة",
     "shortTitle": "مصر في القرآن",
     "sheikh": "د. راغب السرجاني",
-    "artwork": "https://i1.sndcdn.com/artworks-tz2kC4yZ6Vtq4nui-fFYrfQ-large.jpg",
+    "artwork": "https://i1.sndcdn.com/artworks-tz2kC4yZ6Vtq4nui-fFYrfQ-t500x500.jpg",
     "desc": "",
     "episodes": [
       {
