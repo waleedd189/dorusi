@@ -1,7 +1,7 @@
 /* الشريط الإسلامي — تطبيق سلاسل دروس صوتية
    كل شيخ له كارت، جواه سلاسله، وكل سلسلة فيها قائمة دروسها.
    التشغيل جوه التطبيق بمشغل ساوند كلاود الرسمي، بشكل شريط كاسيت متحرك. */
-window.__SHARIT_V = '9';
+window.__SHARIT_V = '10';
 
 (function () {
   'use strict';
@@ -72,13 +72,19 @@ window.__SHARIT_V = '9';
     for (var i = 0; i < SERIES.length; i++) if (SERIES[i].id === id) return { s: SERIES[i], i: i };
     return null;
   }
+  function sheikhIdOf(seriesId) {
+    for (var i = 0; i < SHEIKHS.length; i++) {
+      if ((SHEIKHS[i].series || []).indexOf(seriesId) >= 0) return SHEIKHS[i].id;
+    }
+    return '';
+  }
 
   /* ---------- top bar ---------- */
   function brandHtml(sub) {
     return '<div class="brand"><span class="logo"><i></i><i></i><i></i></span>الشريط الإسلامي' +
       (sub ? ' <small>' + esc(sub) + '</small>' : '') + '</div>';
   }
-  function renderTopbar(title) {
+  function renderTopbar(title, backTo) {
     if (!title) {
       topbar.innerHTML = brandHtml('سلاسل الدروس');
       return;
@@ -87,7 +93,11 @@ window.__SHARIT_V = '9';
       '<button class="back" id="backBtn" aria-label="رجوع">' +
         '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>' +
       '</button><div class="bar-title">' + esc(title) + '</div>';
-    document.getElementById('backBtn').onclick = function () { history.back(); };
+    document.getElementById('backBtn').onclick = function () {
+      /* بنروح للأب المنطقي للصفحة (السلسلة ← الشيخ ← الرئيسية) بدل history.back،
+         عشان يشتغل حتى لو الصفحة اتفتحت على طول من لينك أو بعد إعادة تحميل */
+      location.hash = backTo || '#/';
+    };
   }
 
   /* ---------- home: كارت لكل شيخ ---------- */
@@ -153,7 +163,7 @@ window.__SHARIT_V = '9';
     var sh = null;
     for (var i = 0; i < SHEIKHS.length; i++) if (SHEIKHS[i].id === shId) sh = SHEIKHS[i];
     if (!sh) { renderHome(); return; }
-    renderTopbar(sh.name);
+    renderTopbar(sh.name, '#/');
     var list = sh.series.map(seriesById).filter(Boolean);
     var html = '<div class="list-head"><h2>سلاسل ' + esc(sh.name) + '</h2>' +
       '<span class="count">' + list.length + ' سلسلة</span></div>';
@@ -175,7 +185,8 @@ window.__SHARIT_V = '9';
   /* ---------- صفحة السلسلة: قائمة الدروس ---------- */
   function renderSeries(si) {
     var s = SERIES[si];
-    renderTopbar(s.title);
+    var owner = sheikhIdOf(s.id);
+    renderTopbar(s.title, owner ? '#/sh/' + encodeURIComponent(owner) : '#/');
     var saved = store.get(s.id);
     var startIdx = (saved && s.episodes[saved.ep]) ? saved.ep : 0;
     var label = (saved && saved.ep > 0) ? 'كمّل من الدرس ' + (saved.ep + 1) : 'شغّل السلسلة';
@@ -230,6 +241,64 @@ window.__SHARIT_V = '9';
   }
 
   /* ---------- player ---------- */
+  var watchTimer = null;
+  function stopWatch() { if (watchTimer) { clearInterval(watchTimer); watchTimer = null; } }
+
+  /* iframe جديد كل مرة: مشغل ساوند كلاود بيفضل ماسك الفريم القديم،
+     فبعد أول درس الأحداث (READY/PLAY) ما كانتش بترجع تشتغل والزرار يفضل يلف */
+  function mountFrame() {
+    var old = document.getElementById('scw');
+    var nf = document.createElement('iframe');
+    nf.id = 'scw';
+    nf.width = '100%'; nf.height = '166';
+    nf.scrolling = 'no'; nf.frameBorder = 'no';
+    nf.setAttribute('allow', 'autoplay');
+    nf.title = 'مشغل ساوند كلاود';
+    if (old && old.parentNode) old.parentNode.replaceChild(nf, old);
+    else document.querySelector('.sc-holder').appendChild(nf);
+    iframe = nf;
+    return nf;
+  }
+
+  /* بنقفل الفريم تماماً: الصوت بيقف فوراً حتى لو المشغل لسه بيحمّل */
+  function killFrame() {
+    loadToken++;
+    clearRetries();
+    stopWatch();
+    widget = null;
+    var old = document.getElementById('scw');
+    if (old) { try { old.src = 'about:blank'; } catch (e) {} }
+  }
+
+  /* شبكة أمان: بنقرا الموضع من المشغل نفسه كل شوية، فالشكل بيتظبط
+     حتى لو حدث PLAY ضاع أو المشغل اتأخر في الإرسال */
+  function startWatch() {
+    stopWatch();
+    var last = -1;
+    watchTimer = setInterval(function () {
+      var w = widget;
+      if (!w || state.cancelled) return;
+      w.getPosition(function (p) {
+        if (state.cancelled || w !== widget || typeof p !== 'number') return;
+        if (p > last + 150) {
+          last = p;
+          state.pos = p;
+          if (state.buffering) setBuffering(false);
+          if (!state.playing) setPlayingUI(true);
+          if (!state.dragging) {
+            posEl.textContent = fmt(p / 1000);
+            setProgress(state.dur ? (p / 1000) / state.dur : 0);
+          }
+          return;
+        }
+        w.isPaused(function (pz) {
+          if (state.cancelled || w !== widget) return;
+          if (pz && state.playing && !state.buffering && state.pos > 800) setPlayingUI(false);
+        });
+      });
+    }, 700);
+  }
+
   function widgetUrl(trackId, autoplay) {
     return 'https://w.soundcloud.com/player/?url=' +
       encodeURIComponent('https://api.soundcloud.com/tracks/' + trackId) +
@@ -276,24 +345,25 @@ window.__SHARIT_V = '9';
     highlight();
 
     var token = ++loadToken;
-    iframe.onload = function () {
+    var frame = mountFrame();
+    frame.onload = function () {
       if (token !== loadToken) return;
-      try { widget = SC.Widget(iframe); } catch (e) { return; }
-      widget.bind(SC.Widget.Events.READY, function () {
+      try { widget = SC.Widget(frame); } catch (e) { return; }
+      var w = widget;
+      w.bind(SC.Widget.Events.READY, function () {
         if (token !== loadToken) return;
-        widget.getDuration(function (d) {
+        w.getDuration(function (d) {
           if (token !== loadToken) return;
           if (d && d > 0) { state.dur = Math.round(d / 1000); durEl.textContent = fmt(state.dur); }
         });
-        if (startSec && startSec > 0) widget.seekTo(Math.round(startSec * 1000));
+        if (startSec && startSec > 0) w.seekTo(Math.round(startSec * 1000));
         if (autoplay && !state.cancelled) {
-          widget.play();
-          /* لو الصوت ما اشتغلش (سياسة التشغيل التلقائي في المتصفح) بنحاول تاني، وبعدين بنقول للمستخدم */
+          try { w.play(); } catch (e) {}
           clearRetries();
           retryTimers.push(setTimeout(function () {
             if (token !== loadToken || !state.buffering || state.cancelled) return;
             if (state.pos > 500) return;
-            try { widget.play(); } catch (e) {}
+            try { w.play(); } catch (e) {}
           }, 2500));
           retryTimers.push(setTimeout(function () {
             if (token !== loadToken || !state.buffering || state.cancelled) return;
@@ -301,38 +371,35 @@ window.__SHARIT_V = '9';
             setBuffering(false);
             setPlayingUI(false);
             toast('المتصفح منع التشغيل التلقائي، دوس زرار التشغيل');
-          }, 6000));
+          }, 7000));
         }
       });
-      widget.bind(SC.Widget.Events.PLAY, function () {
-        if (token !== loadToken) return;
-        if (state.cancelled) { try { widget.pause(); } catch (e) {} return; }
-        state.playing = true;
+      w.bind(SC.Widget.Events.PLAY, function () {
+        if (token !== loadToken || state.cancelled) return;
+        setBuffering(false);
         setPlayingUI(true);
       });
-      widget.bind(SC.Widget.Events.PAUSE, function () {
+      w.bind(SC.Widget.Events.PAUSE, function () {
         if (token !== loadToken) return;
-        /* لو الصوت لسه ما بدأش خلينا السبينر شغال لحد ما نحاول تاني */
         if (state.buffering && state.pos < 500) return;
         setBuffering(false);
         setPlayingUI(false);
       });
-      widget.bind(SC.Widget.Events.PLAY_PROGRESS, function (e) {
+      w.bind(SC.Widget.Events.PLAY_PROGRESS, function (e) {
         if (token !== loadToken) return;
         state.pos = (e && e.currentPosition) || 0;
-        if (state.cancelled) { try { widget.pause(); } catch (err) {} return; }
-        if (state.pos > 500 && state.buffering) {
-          /* first real progress: spinner -> play icon, without touching a pause the user made */
-          setBuffering(false);
-          if (!state.cancelled) setPlayingUI(true);
+        if (state.cancelled) { try { w.pause(); } catch (err) {} return; }
+        if (state.pos > 500) {
+          if (state.buffering) setBuffering(false);
+          if (!state.playing) setPlayingUI(true);
         }
         if (!state.dragging) {
           posEl.textContent = fmt(state.pos / 1000);
           setProgress(state.dur ? state.pos / 1000 / state.dur : 0);
         }
       });
-      widget.bind(SC.Widget.Events.FINISH, function () { if (token === loadToken) nextEpisode(true); });
-      widget.bind(SC.Widget.Events.ERROR, function () {
+      w.bind(SC.Widget.Events.FINISH, function () { if (token === loadToken) nextEpisode(true); });
+      w.bind(SC.Widget.Events.ERROR, function () {
         if (token !== loadToken) return;
         var btn = document.querySelector('.ep[data-i="' + idx + '"]');
         if (btn) btn.classList.add('is-error');
@@ -341,8 +408,9 @@ window.__SHARIT_V = '9';
         setPlayingUI(false);
         toast('الدرس ده مش متاح للتشغيل على ساوند كلاود');
       });
+      startWatch();
     };
-    iframe.src = widgetUrl(ep.id, !!autoplay);
+    frame.src = widgetUrl(ep.id, !!autoplay);
   }
 
   function setProgress(frac) {
@@ -353,19 +421,36 @@ window.__SHARIT_V = '9';
 
   function togglePlay() {
     if (state.epIndex < 0) return;
-    if (state.buffering) { stopPlayback(); return; }
-    if (!widget) { state.cancelled = false; playEpisode(state.seriesIndex, state.epIndex, true, state.pos > 2000 ? state.pos / 1000 : 0); return; }
-    if (state.playing) { widget.pause(); setPlayingUI(false); }
-    else { state.cancelled = false; setBuffering(true); widget.play(); }
+    /* لسه بيحمّل: الضغط بيلغي التحميل ويقفل الصوت خالص، مش يشغّله */
+    if (state.buffering) {
+      state.cancelled = true;
+      killFrame();
+      setBuffering(false);
+      setPlayingUI(false);
+      posEl.textContent = fmt(state.pos / 1000);
+      return;
+    }
+    if (state.playing) { pausePlayback(); return; }
+    if (!widget) { playEpisode(state.seriesIndex, state.epIndex, true, state.pos > 2000 ? state.pos / 1000 : 0); return; }
+    state.cancelled = false;
+    setBuffering(true);
+    try { widget.play(); } catch (e) {}
+    startWatch();
+  }
+
+  /* إيقاف مؤقت عادي: بيفضل واقف على نفس الموضع */
+  function pausePlayback() {
+    setBuffering(false);
+    setPlayingUI(false);
+    if (widget) { try { widget.pause(); } catch (e) {} }
   }
 
   /* بنوقف التشغيل ونلغي أي تحميل لسه ما بدأش (عشان الصوت ما يشتغلش لوحده بعدين) */
   function stopPlayback() {
-    clearRetries();
     state.cancelled = true;
+    killFrame();
     setBuffering(false);
     setPlayingUI(false);
-    if (widget) { try { widget.pause(); } catch (e) {} }
   }
 
   function nextEpisode(auto) {
