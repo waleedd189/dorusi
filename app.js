@@ -1,7 +1,7 @@
 /* الشريط الإسلامي — تطبيق سلاسل دروس صوتية
    كل شيخ له كارت، جواه سلاسله، وكل سلسلة فيها قائمة دروسها.
    التشغيل جوه التطبيق بمشغل ساوند كلاود الرسمي، بشكل شريط كاسيت متحرك. */
-window.__SHARIT_V = '12';
+window.__SHARIT_V = '13';
 
 (function () {
   'use strict';
@@ -102,6 +102,7 @@ window.__SHARIT_V = '12';
 
   /* ---------- كاروسيل الهيرو ---------- */
   var heroTimer = null, heroResumeT = null, heroIdx = 0, heroCount = 0, heroPaused = false;
+  var heroLast = 0, HERO_MS = 6000;
 
   function stopHero() {
     if (heroTimer) { clearInterval(heroTimer); heroTimer = null; }
@@ -120,14 +121,23 @@ window.__SHARIT_V = '12';
   function heroStart() {
     stopHero();
     heroPaused = false;
+    heroLast = Date.now();
     if (heroCount < 2) return;
-    heroTimer = setInterval(function () { if (!heroPaused) heroShow(heroIdx + 1); }, 6000);
+    /* بنحسب الوقت الفعلي بدل ما نعتمد على عدد النبضات، عشان الدوران يشتغل
+       حتى لو المتصفح أخّر التايمرز (تاب في الخلفية، جهاز بطيء، إلخ) */
+    heroTimer = setInterval(function () {
+      if (document.hidden) { heroLast = Date.now(); return; }
+      if (heroPaused) return;
+      if (Date.now() - heroLast >= HERO_MS) { heroLast = Date.now(); heroShow(heroIdx + 1); }
+    }, 500);
   }
-  /* أي لمسة أو وقوف بالماوس بيوقف الدوران، وبيرجع لوحده بعد 9 ثواني سكون */
+  /* وقف مؤقت وقت التفاعل بس (لمس/سحب/زرار)، وبيرجع لوحده بعد 4 ثواني سكون.
+     الوقوف بالماوس من غير حركة مش بيوقف الدوران خلاص. */
   function heroHold(ms) {
     heroPaused = true;
+    heroLast = Date.now();
     if (heroResumeT) clearTimeout(heroResumeT);
-    heroResumeT = setTimeout(function () { heroPaused = false; }, ms || 9000);
+    heroResumeT = setTimeout(function () { heroPaused = false; heroLast = Date.now(); }, ms || 4000);
   }
 
   /* ---------- الرئيسية (تصميم جديد): هيرو + أرقام + كروت المشايخ ---------- */
@@ -211,9 +221,7 @@ window.__SHARIT_V = '12';
 
       html += '<div class="hero-slide' + (n === 0 ? ' on' : '') + '" data-i="' + n + '">' +
         '<div class="hero-bg" style="background-image:url(\'' + esc(sh.photo) + '\')"></div>' +
-        '<div class="hero-veil"></div>' +
         '<div class="hero-in">' +
-          '<img class="hero-pic" src="' + esc(sh.photo) + '" alt="' + esc(sh.name) + '">' +
           '<span class="hero-tag">' + (sl.res ? 'كمّل سلسلتك' : esc(sh.role || 'شيخ')) + '</span>' +
           '<h1>' + esc(sh.name) + '</h1>' +
           '<p class="hero-sub">' + sl.list.length + ' سلسلة · ' + sl.lessons + ' درس · ' +
@@ -229,14 +237,15 @@ window.__SHARIT_V = '12';
             (secondary ? '<a class="btn-ghost" href="' + secondary.href + '">' + esc(secondary.label) + '</a>' : '') +
           '</div>' +
         '</div>' +
+        '<div class="hero-art"><img src="' + esc(sh.photo) + '" alt="' + esc(sh.name) + '"></div>' +
       '</div>';
     });
-    html += '</div><div class="hero-dots">';
+    html += '</div></section><div class="hero-dots">';
     slides.forEach(function (sl, n) {
       html += '<button type="button" data-i="' + n + '"' + (n === 0 ? ' class="on"' : '') +
         ' aria-label="' + esc(sl.sh.name) + '"></button>';
     });
-    html += '</div></section>';
+    html += '</div>';
 
     /* --- أرقام المكتبة --- */
     html += '<div class="stats">' +
@@ -277,30 +286,29 @@ window.__SHARIT_V = '12';
     var hero = document.getElementById('hero');
     if (hero && heroCount > 1) {
       var sx = 0, sy = 0, dragging = false;
-      Array.prototype.forEach.call(hero.querySelectorAll('.hero-dots button'), function (b) {
+      Array.prototype.forEach.call(document.querySelectorAll('.hero-dots button'), function (b) {
         b.addEventListener('click', function () {
           heroShow(parseInt(b.getAttribute('data-i'), 10));
-          heroHold(9000);
+          heroHold(4000);
         });
       });
-      hero.addEventListener('mouseenter', function () { heroPaused = true; });
-      hero.addEventListener('mouseleave', function () { heroHold(1500); });
       hero.addEventListener('touchstart', function (e) {
         var t = e.touches[0];
         sx = t.clientX; sy = t.clientY; dragging = true;
         heroPaused = true;
+        heroLast = Date.now();
       }, { passive: true });
-      hero.addEventListener('touchmove', function () { heroPaused = true; }, { passive: true });
+      hero.addEventListener('touchmove', function () { heroPaused = true; heroLast = Date.now(); }, { passive: true });
       hero.addEventListener('touchend', function (e) {
         if (!dragging) return;
         dragging = false;
         var t = e.changedTouches[0];
         var dx = t.clientX - sx, dy = t.clientY - sy;
         if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) heroShow(heroIdx + (dx < 0 ? 1 : -1));
-        heroHold(9000);
+        heroHold(4000);
       }, { passive: true });
-      hero.addEventListener('pointerdown', function () { heroPaused = true; });
-      hero.addEventListener('pointerup', function () { heroHold(9000); });
+      hero.addEventListener('pointerdown', function () { heroPaused = true; heroLast = Date.now(); });
+      hero.addEventListener('pointerup', function () { heroHold(4000); });
     }
   }
 
