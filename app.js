@@ -1,7 +1,7 @@
 /* الشريط الإسلامي — تطبيق سلاسل دروس صوتية
    كل شيخ له كارت، جواه سلاسله، وكل سلسلة فيها قائمة دروسها.
    التشغيل جوه التطبيق بمشغل ساوند كلاود الرسمي، بشكل شريط كاسيت متحرك. */
-window.__SHARIT_V = '7';
+window.__SHARIT_V = '8';
 
 (function () {
   'use strict';
@@ -96,8 +96,27 @@ window.__SHARIT_V = '7';
     var html = '<div class="home-head"><h1>المشايخ</h1>' +
       '<p>سلاسل صوتية كاملة، بتشتغل جوه التطبيق زي الشريط.</p></div>';
 
+    var grid = SHEIKHS.length > 1;
+    if (grid) html += '<div class="sheikh-grid">';
+
     SHEIKHS.forEach(function (sh) {
       var list = sh.series.map(seriesById).filter(Boolean);
+      var lessons = list.reduce(function (a, x) { return a + x.s.episodes.length; }, 0);
+      var mins = list.reduce(function (a, x) {
+        return a + x.s.episodes.reduce(function (b, e) { return b + (e.dur || 0); }, 0);
+      }, 0);
+      if (grid) {
+        html += '<a class="poster-card" href="#/sh/' + encodeURIComponent(sh.id) + '">' +
+          '<div class="pc-img"><img src="' + esc(sh.photo) + '" alt="' + esc(sh.name) + '">' +
+          '<div class="pc-grad"></div>' +
+          '<div class="pc-name"><h2>' + esc(sh.name) + '</h2>' +
+          '<div class="role">' + esc(sh.role || '') + '</div></div></div>' +
+          '<div class="pc-meta"><span><b>' + list.length + '</b> سلسلة</span>' +
+          '<span><b>' + lessons + '</b> درس</span>' +
+          '<span><b>' + Math.round(mins / 3600) + '</b> ساعة</span></div></a>';
+        return;
+      }
+      html += '<div class="sheikh-card">'
       var lessons = list.reduce(function (a, x) { return a + x.s.episodes.length; }, 0);
       var mins = list.reduce(function (a, x) {
         return a + x.s.episodes.reduce(function (b, e) { return b + (e.dur || 0); }, 0);
@@ -122,6 +141,7 @@ window.__SHARIT_V = '7';
       });
       html += '</div></div></div>';
     });
+    if (grid) html += '</div>';
 
     html += '<p class="foot-note"><b>ملاحظة:</b> الدروس متجمعة على ساوند كلاود، والتطبيق بيشغلها بمشغل ساوند كلاود الرسمي. لو صاحب السلسلة مسح درس أو منع تشغيله، الدرس ده مش هيشتغل هنا.</p>';
     view.innerHTML = html;
