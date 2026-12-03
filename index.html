@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0a0b">
+<link rel="preconnect" href="https://w.soundcloud.com" crossorigin>
+<link rel="preconnect" href="https://api.soundcloud.com">
+<link rel="dns-prefetch" href="https://i1.sndcdn.com">
 <title>الشريط الإسلامي</title>
 <style>
   :root{
@@ -215,10 +218,14 @@
   .k{width:40px;height:34px;border-radius:9px;background:linear-gradient(180deg,#232326,#17171a);border:1px solid #33333a;color:#d8d3c6}
   .k:active{transform:translateY(1px)}
   .keys .playbtn{
+    position:relative;
     width:52px;height:44px;border-radius:11px;
     background:linear-gradient(180deg,var(--gold-2),var(--gold));color:#1a1405;
     box-shadow:0 8px 22px -10px rgba(212,175,55,.9), inset 0 1px 0 rgba(255,255,255,.35);
   }
+  .playbtn .spin{display:none;width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(26,20,5,.25);border-top-color:#1a1405;animation:spin .75s linear infinite}
+  .playbtn.is-loading .spin{display:block}
+  .playbtn.is-loading svg{display:none}
   .playbtn:active{transform:translateY(1px)}
 
   .seekrow{display:flex;align-items:center;gap:8px;font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:6px}
@@ -234,7 +241,7 @@
     position:fixed;bottom:calc(var(--player-h) + 16px);left:50%;transform:translate(-50%,20px);
     background:#241d16;border:1px solid #5a452a;color:#f0d9b5;font-size:13px;
     padding:10px 16px;border-radius:12px;opacity:0;pointer-events:none;transition:all .25s ease;z-index:40;
-    max-width:90vw;text-align:center;
+    width:max-content;max-width:min(90vw,460px);text-align:center;line-height:1.6;
   }
   .toast.show{opacity:1;transform:translate(-50%,0)}
   .sc-holder{position:fixed;width:2px;height:2px;left:-10px;bottom:-10px;opacity:0;pointer-events:none;overflow:hidden}
@@ -275,6 +282,7 @@
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6.2v11.6c0 .8.9 1.3 1.6.8l8.1-5.8a1 1 0 0 0 0-1.6L7.6 5.4c-.7-.5-1.6 0-1.6.8z"/><rect x="16.8" y="5.5" width="2.4" height="13" rx="1.2"/></svg>
       </button>
       <button class="playbtn" id="toggle" aria-label="تشغيل">
+        <span class="spin" aria-hidden="true"></span>
         <svg id="icoPlay" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72c0 .8.87 1.29 1.55.87l10.3-6.86a1.05 1.05 0 0 0 0-1.74L9.55 4.27A1.03 1.03 0 0 0 8 5.14z"/></svg>
         <svg id="icoPause" class="hidden" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.4"/><rect x="14" y="5" width="4" height="14" rx="1.4"/></svg>
       </button>
@@ -288,8 +296,23 @@
 <div class="toast" id="toast"></div>
 <div class="sc-holder"><iframe id="scw" width="100%" height="166" scrolling="no" frameborder="no" allow="autoplay"></iframe></div>
 
-<script src="data.js"></script>
+<script src="data.js?v=5"></script>
 <script src="https://w.soundcloud.com/player/api.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=5"></script>
+<script>
+  /* لو المتصفح رجع نسخة قديمة متخزنة من app.js، نعيد التحميل مرة واحدة برقم إصدار جديد */
+  (function () {
+    var V = '5';
+    try {
+      if (window.__SHARIT_V !== V) {
+        var k = 'sharit.v' + V;
+        if (!sessionStorage.getItem(k)) {
+          sessionStorage.setItem(k, '1');
+          location.replace(location.pathname + '?v=' + V + location.hash);
+        }
+      }
+    } catch (e) {}
+  })();
+</script>
 </body>
 </html>
